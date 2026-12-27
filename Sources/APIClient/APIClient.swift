@@ -158,20 +158,11 @@ final class APIClient: NetworkService {
 
 
 
+// ---------------------------------------------------------
+//           MARK: - Helper Method
+// --------------------------------------------------------
 
-
-
-
-
-
-
-
-
-
-
-// MARK: - Helper function for HTTP Client Handle
 extension APIClient{
-    
     // MARK: - Building requests
     private func makeURL(_ path: String,id: String? = nil,query: [URLQueryItem] = []) throws -> URL {
         
@@ -251,31 +242,37 @@ extension APIClient{
         return request
     }
     
-    
     private func send(_ request: URLRequest) async throws -> Data {
-        //let method = request.httpMethod ?? "GET"
-        let canRetry = ["GET", "HEAD", "DELETE"].contains(request.httpMethod)
+        
+        let method = request.httpMethod ?? ""
+        let canRetry = ["GET", "HEAD", "DELETE"].contains(method)
         
         var retry = 0
         
         while true {
             
+            try Task.checkCancellation()
+            
             var retryAfter: TimeInterval?
+            let failure: NetworkError
             
             do {
-                try Task.checkCancellation()
                 
                 let (data, response) = try await client.data(for: request)
+                
+                try Task.checkCancellation()
                 
                 guard let http = response as? HTTPURLResponse else {
                     throw NetworkError.invalidResponse
                 }
                 
+                // Successful response
                 if (200..<300).contains(http.statusCode) {
                     return data
                 }
                 
-                if retry > 0, request.httpMethod == "DELETE", http.statusCode == 404 {
+                // Resource already deleted during an earlier attempt
+                if retry > 0, method == "DELETE", http.statusCode == 404 {
                     return data
                 }
                 
@@ -283,13 +280,15 @@ extension APIClient{
                     .value(forHTTPHeaderField: "Retry-After")
                     .flatMap(TimeInterval.init)
                 
+                // Throw instead of assigning the error
                 throw NetworkError.http(
                     statusCode: http.statusCode,
                     body: data
                 )
+                
             }catch {
                 
-                let failure = mapError(error)
+                let failure = try handleError(error)
                 
                 guard canRetry,
                       retry < retryPolicy.maxRetries,
@@ -299,11 +298,37 @@ extension APIClient{
                 
                 try await waitForRetry(retry, retryAfter: retryAfter)
                 
-                
                 retry += 1
             }
-            
+
         }
+    }
+    
+    private func handleError(_ error: Error) throws -> NetworkError {
+        
+        // Swift task cancellation
+        if error is CancellationError || Task.isCancelled {
+            throw CancellationError()
+        }
+        
+        // URLSession errors
+        if let urlError = error as? URLError {
+            
+            if urlError.code == .cancelled {
+                throw CancellationError()
+            }
+            
+            return NetworkError(urlError)
+        }
+        
+        // Existing network errors
+        let failure = (error as? NetworkError) ?? mapError(error)
+        
+        if case .cancelled = failure {
+            throw CancellationError()
+        }
+        
+        return failure
     }
     
     // MARK: - JSON
