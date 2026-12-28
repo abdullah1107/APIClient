@@ -10,7 +10,7 @@ final class APIClient: NetworkService {
     private let retryPolicy: RetryPolicy
     
     public init(baseURL: URL,
-                headers: [String : String],
+                headers: [String : String] = [:],
                 timeout: TimeInterval = 30,
                 client: any HTTPClient = URLSession.shared,
                 retryPolicy: RetryPolicy = RetryPolicy()
@@ -23,17 +23,22 @@ final class APIClient: NetworkService {
     }
     
 
-    func create<Body: Encodable, Response: Decodable>(_ path: String, body: Body, as type: Response.Type) async throws -> Response {
+    // MARK: - Create
+    func create<Body: Encodable, Response: Decodable>(_ path: String, body: Body, headers: [String: String] = [:], as type: Response.Type) async throws -> Response {
         
         let url = try makeURL(path)
         
         let requestBody = try encode(body)
         
-        let request = makeRequest(
+        var request = makeRequest(
             "POST",
             url: url,
             body: requestBody
         )
+        
+        for (name, value) in headers {
+               request.setValue(value, forHTTPHeaderField: name)
+           }
         
         let responseData = try await send(request)
         
@@ -300,7 +305,7 @@ extension APIClient{
                 
                 retry += 1
             }
-
+            
         }
     }
     
@@ -331,27 +336,18 @@ extension APIClient{
         return failure
     }
     
-    // MARK: - JSON
-    
-    private func encode<Body: Encodable>(_ body: Body) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.keyEncodingStrategy = .convertToSnakeCase
-        encoder.dateEncodingStrategy = .iso8601
+    private func waitForRetry(_ retry: Int, retryAfter: TimeInterval?) async throws {
+        let delay = retryPolicy.delay(forRetry: retry,retryAfter: retryAfter)
         do {
-            return try encoder.encode(body)
+            if #available(macOS 13.0, iOS 16.0, *) {
+                try await Task.sleep(for: .seconds(delay))
+            } else {
+                try await Task.sleep(
+                    nanoseconds: UInt64(delay * 1_000_000_000)
+                )
+            }
         } catch {
-            throw NetworkError.encodingFailed(String(describing: error))
-        }
-    }
-    
-    private func decode<Response: Decodable>(_ data: Data) throws -> Response {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        decoder.dateDecodingStrategy = .iso8601
-        do {
-            return try decoder.decode(Response.self, from: data)
-        } catch {
-            throw NetworkError.decodingFailed(String(describing: error))
+            throw NetworkError.cancelled
         }
     }
     
@@ -373,19 +369,33 @@ extension APIClient{
         
         return .connectionFailed(.unknown)
     }
+}
     
-    private func waitForRetry(_ retry: Int, retryAfter: TimeInterval?) async throws {
-        let delay = retryPolicy.delay(forRetry: retry,retryAfter: retryAfter)
+    // MARK: - JSON
+
+extension APIClient{
+    
+    private func encode<Body: Encodable>(_ body: Body) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        encoder.dateEncodingStrategy = .iso8601
         do {
-            if #available(macOS 13.0, iOS 16.0, *) {
-                try await Task.sleep(for: .seconds(delay))
-            } else {
-                try await Task.sleep(
-                    nanoseconds: UInt64(delay * 1_000_000_000)
-                )
-            }
+            return try encoder.encode(body)
         } catch {
-            throw NetworkError.cancelled
+            throw NetworkError.encodingFailed(String(describing: error))
+        }
+    }
+    
+    private func decode<Response: Decodable>(_ data: Data) throws -> Response {
+        if let empty = EmptyResponse() as? Response { return empty }
+        
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        decoder.dateDecodingStrategy = .iso8601
+        do {
+            return try decoder.decode(Response.self, from: data)
+        } catch {
+            throw NetworkError.decodingFailed(String(describing: error))
         }
     }
     
