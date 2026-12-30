@@ -3,6 +3,5 @@ import XCTest
 
 final class APIClientTests: XCTestCase {
     func testExample() throws {
-      // hello()
     }
 }
