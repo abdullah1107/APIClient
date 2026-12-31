@@ -1,7 +1,7 @@
 import Foundation
 
 
-final class RestAPIClient: NetworkService {
+public final class RestAPIClient: NetworkService {
     
     private let baseURL: URL
     private let headers: [String : String]
@@ -24,7 +24,7 @@ final class RestAPIClient: NetworkService {
     
 
     // MARK: - Create
-    func create<Body: Encodable, Response: Decodable>(_ path: String, body: Body, headers: [String: String] = [:], as type: Response.Type) async throws -> Response {
+    public func create<Body: Encodable, Response: Decodable>(_ path: String, body: Body, headers: [String: String] = [:], as type: Response.Type) async throws -> Response {
         
         let url = try makeURL(path)
         
@@ -66,7 +66,7 @@ final class RestAPIClient: NetworkService {
     
     
 
-    func fetchPage<Item: Decodable & Sendable>(_ path: String, cursor: String?, limit: Int = 20, query: [String : String], as type: Item.Type) async throws -> CursorPage<Item>{
+    public func fetchPage<Item: Decodable & Sendable>(_ path: String, cursor: String?, limit: Int = 20, query: [String : String], as type: Item.Type) async throws -> CursorPage<Item>{
         
         guard limit > 0 else {
             throw NetworkError.invalidRequest("Limit must be positive")
@@ -98,7 +98,7 @@ final class RestAPIClient: NetworkService {
     }
     
     
-    func fetchAll<Item: Decodable & Sendable>(_ path: String, limit: Int = 80, query: [String: String] = [:], as type: Item.Type) async throws -> [Item]{
+    public func fetchAll<Item: Decodable & Sendable>(_ path: String, limit: Int = 80, query: [String: String] = [:], as type: Item.Type) async throws -> [Item]{
         
         var all:[Item] = []
         var seen: Set<String> = []
