@@ -1,7 +1,7 @@
 import Foundation
 
 
-final class APIClient: NetworkService {
+final class RestAPIClient: NetworkService {
     
     private let baseURL: URL
     private let headers: [String : String]
@@ -167,7 +167,7 @@ final class APIClient: NetworkService {
 //           MARK: - Helper Method
 // --------------------------------------------------------
 
-extension APIClient{
+extension RestAPIClient{
     // MARK: - Building requests
     private func makeURL(_ path: String,id: String? = nil,query: [URLQueryItem] = []) throws -> URL {
         
@@ -373,7 +373,7 @@ extension APIClient{
     
     // MARK: - JSON
 
-extension APIClient{
+extension RestAPIClient{
     
     private func encode<Body: Encodable>(_ body: Body) throws -> Data {
         let encoder = JSONEncoder()
